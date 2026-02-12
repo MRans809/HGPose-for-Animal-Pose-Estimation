@@ -6,6 +6,7 @@ Animal Pose Estimation (APE) is challenging due to interspecies morphological va
 **HGPose** is a graph-based animal pose estimation framework that integrates **geometry-aware part discovery** and **hybrid graph** refinement. It jointly models anatomical structural priors and dynamic semantic relationships to improve robustness under occlusion and cross-species variation. And it leverages geometric relationships among keypoints to enforce spatial coherence and enhance structural consistency during pose inference.
 
 The framework of the proposed method:
+
 <img width="960" height="540" alt="HGPose" src="https://github.com/DYH809/HGPose-for-Animal-Pose-Estimation/blob/main/figs/HGPose.png" />
 
 ## Dependencies
