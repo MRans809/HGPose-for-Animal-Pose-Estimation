@@ -7,5 +7,4 @@ experiments
     │     ├── hgpose_w48_384x384.yaml
     │     ├── hgpose_w32_256x256.yaml
     │     └── hgpose_w48_384x384.yaml
-    ├── animalpose
-    └── ak
+    └──  animalpose
