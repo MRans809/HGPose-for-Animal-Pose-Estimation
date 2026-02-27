@@ -13,7 +13,7 @@ The framework of the proposed method:
 · Python 3.8  
 · PyTorch 1.9.0  
 · NVIDIA GPU + CUDA  
-```
+```bash
 conda create -n HGPose python=3.8
 conda activate HGPose
 # Install dependencies:
@@ -36,11 +36,11 @@ Please refer to the original repository for detailed download links and data org
 ## Training and Testing
 ### Training
 Run the following scripts. The training configuration is in ```experiments/.```
-```
+```bash
 CUDA_VISIBLE_DEVICES=0,1 python tools/train_hybridgraph.py --cfg experiments/ap10k/hgpose_w32_256x256.yaml
 ```
 ### Testing
 Run the following scripts. The testing configuration is in ```experiments/.```
-```
+```bash
 CUDA_VISIBLE_DEVICES=0,1 python tools/test_hybridgraph.py --cfg experiments/ap10k/hgpose_w32_256x256.yaml
 ```
