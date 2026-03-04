@@ -2,7 +2,7 @@ For AP-10K data, please download the data from [AP-10K](https://github.com/AlexT
 
 ```bash
 ${POSE_ROOT}
-|── data
+ |── data
     │── ap10k
         │-- annotations
         │   │-- ap10k-train-split1.json
@@ -22,7 +22,7 @@ ${POSE_ROOT}
 For AnimalPose data, please download the data from [AnimalPose](https://github.com/noahcao/animal-pose-dataset) Part1 and put it in the data directory.
 ```bash
 ${POSE_ROOT}
-`── data
+ |── data
     │── animalpose
         │
         │-- VOC2012
@@ -64,3 +64,4 @@ ${POSE_ROOT}
         │   │-- dog
         │   │-- horse
         │   │-- sheep
+```
