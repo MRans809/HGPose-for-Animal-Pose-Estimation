@@ -19,7 +19,9 @@ ${POSE_ROOT}
         │   │-- 000000000002.jpg
         │   │-- ...
 ```
+
 For AnimalPose data, please download the data from [AnimalPose](https://github.com/noahcao/animal-pose-dataset) Part1 and put it in the data directory.
+
 ```bash
 ${POSE_ROOT}
  │── data
@@ -65,4 +67,3 @@ ${POSE_ROOT}
         │   │-- horse
         │   │-- sheep
 ```
-
