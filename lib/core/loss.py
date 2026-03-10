@@ -40,28 +40,5 @@ class JointsMSELoss(nn.Module):
         return loss / num_joints
 
 
-class HeatmapLoss(nn.Module):
-    def __init__(self, use_target_weight=True, beta=1):
-        super(HeatmapLoss, self).__init__()
-        """
-        Args:
-            use_target_weight: kept for interface consistency (target_weight is used).
-            beta: exponent controlling hardness emphasis (beta >= 1).
-        """
-        # self.criterion = nn.MSELoss(reduction='mean')
-        self.use_target_weight = use_target_weight
-        self.beta = beta
-
-    def forward(self, output, target, target_weight, joints_weight=None):
-        batch_size = output.size(0)
-        num_joints = output.size(1)
-
-        heatmaps_pred = output.reshape((batch_size, num_joints, -1))
-        heatmaps_gt = target.reshape((batch_size, num_joints, -1))
-
-        weight = torch.abs(heatmaps_pred - heatmaps_gt)
-        loss = weight.pow(self.beta) * target_weight * (heatmaps_pred - heatmaps_gt) ** 2
-
-        loss = loss.mean()
-
         return loss
+
