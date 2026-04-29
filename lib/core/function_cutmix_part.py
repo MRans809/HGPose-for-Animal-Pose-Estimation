@@ -2,22 +2,6 @@ from __future__ import absolute_import
 from __future__ import division
 from __future__ import print_function
 
-"""
-Training/validation utilities with CutMix augmentation for heatmap-based keypoint models.
-
-This module contains:
-    - CutMix augmentation tailored for keypoint heatmaps, including target_weight updates
-      to handle occluded/mixed keypoints under the CutMix region.
-    - A training loop (`train_cutmix`) that supports:
-        (i) main keypoint heatmap loss,
-        (ii) auxiliary intermediate supervision, and
-        (iii) part-level weak supervision built from dynamic clustering assignments.
-    - A validation loop (`validate`) that reports metrics through the dataset evaluator.
-
-The goal of these comments is to document intent and tensor shapes in a paper/open-source
-style, while keeping the implementation unchanged.
-"""
-
 import time
 import logging
 import os
