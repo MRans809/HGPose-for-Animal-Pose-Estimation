@@ -2,6 +2,22 @@ from __future__ import absolute_import
 from __future__ import division
 from __future__ import print_function
 
+"""
+Training/validation utilities with CutMix augmentation for heatmap-based keypoint models.
+
+This module contains:
+    - CutMix augmentation tailored for keypoint heatmaps, including target_weight updates
+      to handle occluded/mixed keypoints under the CutMix region.
+    - A training loop (`train_cutmix`) that supports:
+        (i) main keypoint heatmap loss,
+        (ii) auxiliary intermediate supervision, and
+        (iii) part-level weak supervision built from dynamic clustering assignments.
+    - A validation loop (`validate`) that reports metrics through the dataset evaluator.
+
+The goal of these comments is to document intent and tensor shapes in a paper/open-source
+style, while keeping the implementation unchanged.
+"""
+
 import time
 import logging
 import os
@@ -70,6 +86,8 @@ def cutmix_data_no_target_weight_update(input, target, target_weight, alpha=1.0,
     target_mix = target_A
     target_mix[:, :, bbx1_t:bbx2_t, bby1_t:bby2_t] = target_B[:, :, bbx1_t:bbx2_t, bby1_t:bby2_t]
 
+    # Update target weights by masking keypoints based on whether their predicted
+    # location (argmax on target heatmap) falls inside the CutMix region.
     keypoints_A, _ = get_max_preds(target_A.clone().cpu().numpy())
     keypoints_B, _ = get_max_preds(target_B.clone().cpu().numpy())
 
@@ -93,12 +111,22 @@ def cutmix_data_no_target_weight_update(input, target, target_weight, alpha=1.0,
     kps_B_inside_bbox = torch.tensor(kps_B_inside_bbox * 1.0)
     target_weight_mix_B = (kps_B_inside_bbox * target_weight_B).view(-1, target.size(1), 1)
 
+    # Recompute lam as the retained area ratio of A after clamping bbox to image borders.
     lam = 1 - ((bbx2 - bbx1) * (bby2 - bby1)) / (input.size()[-1] * input.size()[-2])
 
     return input_mix, target_mix, target_weight_mix_A, target_weight_mix_B, lam
 
 
 def rand_bbox(size, lam):
+    """
+    Sample a CutMix rectangle.
+
+    Args:
+        size: input tensor size (expects [B, C, H, W] or compatible)
+        lam: CutMix mixing ratio from Beta distribution
+    Returns:
+        (bbx1, bby1, bbx2, bby2): rectangle corners in image coordinates.
+    """
     W = size[2]
     H = size[3]
     cut_rat = np.sqrt(1 - lam)
@@ -138,7 +166,6 @@ def train_cutmix(config, train_loader, model, criterion_kpts, optimizer, epoch,
     from core.loss import JointsMSELoss
     aux_criterion = JointsMSELoss(use_target_weight=config.LOSS.USE_TARGET_WEIGHT).cuda()
     
-    # Part-level weak supervision.
     from core.loss import JointsMSELoss
     part_criterion = JointsMSELoss(use_target_weight=config.LOSS.USE_TARGET_WEIGHT).cuda()
     part_weight = float(config.LOSS.get('PART_WEIGHT', 0.05))
@@ -152,6 +179,7 @@ def train_cutmix(config, train_loader, model, criterion_kpts, optimizer, epoch,
         m_input, m_target, m_tweia, m_tweib, lam = \
             cutmix_data_no_target_weight_update(input, target, target_weight, alpha=1.0, cutmix_prob=1.0)
 
+
         aux_heatmap, part_heatmap, final_heatmaps, assign = model(m_input)
 
         m_target = m_target.cuda(non_blocking=True)
@@ -159,9 +187,9 @@ def train_cutmix(config, train_loader, model, criterion_kpts, optimizer, epoch,
         if m_tweib is not None:
             m_tweib = m_tweib.cuda(non_blocking=True)
 
-        if lam < 0:
+        if lam < 0: 
             kpt_loss = criterion_kpts(final_heatmaps, m_target, m_tweia)
-        else:
+        else:  
             kpt_loss = cutmix_criterion(criterion_kpts, final_heatmaps, m_target, m_tweia, m_tweib, lam)
         
         aux_weight = base_aux_weight * 0.5 * (1.0 + cos(pi * min(epoch, total_epochs) / total_epochs))
@@ -174,20 +202,23 @@ def train_cutmix(config, train_loader, model, criterion_kpts, optimizer, epoch,
             aux_loss = 0.0 if isinstance(kpt_loss, float) else torch.tensor(0.0, device=final_heatmaps.device)
         
         if assign is not None and part_heatmap is not None and part_weight > 0:
+            # Build assignment matrix A: [B, N, P].
             A = torch.nn.functional.one_hot(assign.to(m_target.device),
                                             num_classes=part_heatmap.size(1)).float()
-            counts = A.sum(dim=1).clamp_min(1e-6) 
-            part_target = torch.bmm(A.permute(0, 2, 1), 
+            # Pool keypoint GT heatmaps into part GT heatmaps: [B, P, H, W].
+            counts = A.sum(dim=1).clamp_min(1e-6)  # [B,P]
+            part_target = torch.bmm(A.permute(0, 2, 1),  # [B,P,N]
                                     m_target.view(m_target.size(0), m_target.size(1), -1)
                                    ).view(m_target.size(0), A.size(-1), *m_target.shape[-2:])
             part_target = part_target / counts.unsqueeze(-1).unsqueeze(-1)
             
-            part_twa = torch.bmm(A.permute(0, 2, 1), m_tweia.float()).clamp_max(1.0)
+            # Pool per-joint weights to part weights: [B, P, 1].
+            part_twa = torch.bmm(A.permute(0, 2, 1), m_tweia.float()).clamp_max(1.0)  # [B,P,1]
             part_twb = part_twa  # fallback
             if m_tweib is not None:
-                part_twb = torch.bmm(A.permute(0, 2, 1), m_tweib.float()).clamp_max(1.0)
+                part_twb = torch.bmm(A.permute(0, 2, 1), m_tweib.float()).clamp_max(1.0)  # [B,P,1]
             
-            # Part loss
+            # Part loss (CutMix-aware).
             if lam < 0:
                 part_loss = part_criterion(part_heatmap, part_target, part_twa)
             else:
@@ -214,8 +245,9 @@ def train_cutmix(config, train_loader, model, criterion_kpts, optimizer, epoch,
         bp_losses.update(part_loss.item() * part_weight, input.size(0))
         losses.update(loss.item(), input.size(0))
 
+        # Accuracy is computed from final_heatmaps (not aux/part).
         _, avg_acc, cnt, pred = accuracy(final_heatmaps.detach().cpu().numpy(),
-                                         m_target.detach().cpu().numpy())
+                                         m_target.detach().cpu().numpy())    # 修改1
         acc.update(avg_acc, cnt)
 
         batch_time.update(time.time() - end)
@@ -239,8 +271,11 @@ def train_cutmix(config, train_loader, model, criterion_kpts, optimizer, epoch,
             logger.info(msg)
 
             prefix = '{}_{}'.format(os.path.join(output_dir, 'train'), i)
+            # Debug images are generated from final_heatmaps.
             save_debug_images(config, m_input, meta, m_target, pred * 4, final_heatmaps,
                               prefix)
+            
+    # W&B logging payload (separating kpt/aux/part contributions).
     wandb_train_log = {
         "train_loss": losses.avg,
         "train_acc": acc.avg,
@@ -272,10 +307,11 @@ def validate(config, val_loader, val_dataset, model, criterion_kpts, output_dir,
         dtype=np.float32
     )
     all_boxes = np.zeros((num_samples, 6))
+
     image_path = []
     filenames = []
     imgnums = []
-    bbox_ids = []
+    bbox_ids = []  
 
     idx = 0
     with torch.no_grad():
@@ -310,6 +346,7 @@ def validate(config, val_loader, val_dataset, model, criterion_kpts, output_dir,
             s = meta['scale'].numpy()
             score = meta['bbox_score'].numpy()
 
+            # Collect metadata for evaluation.
             image_path.extend(meta['image'])
             if 'filename' in meta:
                 filenames.extend(meta['filename'])
@@ -350,8 +387,10 @@ def validate(config, val_loader, val_dataset, model, criterion_kpts, output_dir,
                 save_debug_images(config, input, meta, target, pred * 4, output,
                                   prefix)
 
+        # Concatenate bbox_ids to a single vector [N] for evaluator compatibility.
         if len(bbox_ids):
-            bbox_ids = torch.cat(bbox_ids, dim=0).cpu().numpy()
+            bbox_ids = torch.cat(bbox_ids, dim=0).cpu().numpy()  # [N]
+        else:
             bbox_ids = np.empty((0,), dtype=np.int64)
 
         name_values, perf_indicator = val_dataset.evaluate(
